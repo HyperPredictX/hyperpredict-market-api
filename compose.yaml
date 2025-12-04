@@ -1,0 +1,68 @@
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:latest
+    container_name: hyperpredict-market-api-clickhouse
+    ports:
+      - "8123:8123" # HTTP
+      - "9000:9000" # TCP
+    environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: secret123
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - clickhouse_logs:/var/log/clickhouse-server
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+
+  tabix:
+    image: spoonest/clickhouse-tabix-web-client
+    container_name: hyperpredict-market-api-tabix
+    ports:
+      - "8080:80" # Web UI
+    depends_on:
+      - clickhouse
+
+  aggregator:
+    build: .
+    container_name: hyperpredict-market-api-aggregator
+    working_dir: /myapp
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: >
+      bash -c "uv venv &&
+      uv pip install -e . &&
+      uv pip install --group dev &&
+      source .venv/bin/activate &&
+      python app/aggregators/pyth/main.py"
+    env_file:
+      - .env.dev
+    volumes:
+      - .:/myapp
+    depends_on:
+      - clickhouse
+
+  web:
+    build: .
+    container_name: hyperpredict-market-api-web
+    working_dir: /myapp
+    environment:
+      WATCHFILES_FORCE_POLLING: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: >
+      bash -c "uv venv &&
+      uv pip install -e . &&
+      uv pip install --group dev &&
+      source .venv/bin/activate &&
+      uvicorn main:app --reload --host 0.0.0.0 --port 8000 --reload-dir /myapp"
+    env_file:
+      - .env.dev
+    volumes:
+      - .:/myapp
+    ports:
+      - "8000:8000" # for fastapi
+
+volumes:
+  clickhouse_data:
+  clickhouse_logs:
